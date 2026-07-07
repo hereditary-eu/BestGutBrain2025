@@ -1,0 +1,38 @@
+# Apptainer image
+*.sif
+*.sqsh
+
+# Large model files
+*.gguf
+*.ggml
+*.bin
+*.safetensors
+quants/
+models/
+CLEANR/quants/
+CLEANR/models/
+
+# Outputs (generated; not source)
+output/
+
+# Docker volumes (managed by docker compose)
+pgvector-data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.eggs/
+
+# Jupyter
+.ipynb_checkpoints/
+*_out.ipynb
+
+# Logs
+*.log
+nohup.out
+/tmp/ollama.log
+
+# OS
+.DS_Store

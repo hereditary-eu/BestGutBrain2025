@@ -1,0 +1,6 @@
+[submodule "paper_23/CLEANR"]
+	path = paper_23/CLEANR
+	url = https://github.com/Dakantz/CLEANR
+[submodule "paper_27/bioasq2025"]
+	path = paper_27/bioasq2025
+	url = https://github.com/biomedicalinformaticsgroup/bioasq2025

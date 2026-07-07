@@ -1,0 +1,32 @@
+# Apptainer image
+*.sif
+*.sqsh
+
+# Model checkpoints (HuggingFace / PyTorch)
+models/
+*.bin
+*.safetensors
+*.pt
+*.ckpt
+*.pkl
+
+# HuggingFace cache
+hf_cache/
+
+# CRF model files
+*.pkl
+
+# Outputs (generated)
+output/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store

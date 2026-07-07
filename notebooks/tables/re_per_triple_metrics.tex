@@ -1,0 +1,54 @@
+\begin{tabular}{lllrrrrrrr}
+\toprule
+subj & pred & obj & gold & tp & fp & fn & precision & recall & f1 \\
+\midrule
+drug & change expression & gene & 1 & 1 & 0 & 0 & 1.000 & 1.000 & 1.000 \\
+dietary supplement & impact & bacteria & 1 & 1 & 0 & 0 & 1.000 & 1.000 & 1.000 \\
+chemical & influence & DDF & 9 & 9 & 1 & 0 & 0.900 & 1.000 & 0.947 \\
+drug & change effect & DDF & 9 & 9 & 1 & 0 & 0.900 & 1.000 & 0.947 \\
+DDF & target & human & 15 & 15 & 3 & 0 & 0.833 & 1.000 & 0.909 \\
+drug & impact & microbiome & 6 & 6 & 2 & 0 & 0.750 & 1.000 & 0.857 \\
+chemical & located in & anatomical location & 7 & 6 & 1 & 1 & 0.857 & 0.857 & 0.857 \\
+DDF & affect & DDF & 19 & 16 & 3 & 3 & 0.842 & 0.842 & 0.842 \\
+DDF & target & animal & 10 & 10 & 4 & 0 & 0.714 & 1.000 & 0.833 \\
+drug & interact & chemical & 2 & 2 & 1 & 0 & 0.667 & 1.000 & 0.800 \\
+DDF & interact & chemical & 2 & 2 & 1 & 0 & 0.667 & 1.000 & 0.800 \\
+microbiome & is linked to & DDF & 21 & 21 & 11 & 0 & 0.656 & 1.000 & 0.792 \\
+microbiome & located in & animal & 8 & 7 & 3 & 1 & 0.700 & 0.875 & 0.778 \\
+anatomical location & located in & animal & 7 & 6 & 3 & 1 & 0.667 & 0.857 & 0.750 \\
+dietary supplement & impact & microbiome & 3 & 3 & 2 & 0 & 0.600 & 1.000 & 0.750 \\
+dietary supplement & influence & DDF & 3 & 3 & 2 & 0 & 0.600 & 1.000 & 0.750 \\
+microbiome & located in & human & 9 & 8 & 5 & 1 & 0.615 & 0.889 & 0.727 \\
+animal & used by & biomedical technique & 5 & 4 & 2 & 1 & 0.667 & 0.800 & 0.727 \\
+DDF & is a & DDF & 16 & 10 & 2 & 6 & 0.833 & 0.625 & 0.714 \\
+DDF & strike & anatomical location & 9 & 5 & 1 & 4 & 0.833 & 0.556 & 0.667 \\
+chemical & impact & microbiome & 6 & 4 & 2 & 2 & 0.667 & 0.667 & 0.667 \\
+bacteria & located in & animal & 2 & 2 & 2 & 0 & 0.500 & 1.000 & 0.667 \\
+drug & administered & animal & 3 & 2 & 1 & 1 & 0.667 & 0.667 & 0.667 \\
+bacteria & change expression & gene & 2 & 1 & 0 & 1 & 1.000 & 0.500 & 0.667 \\
+food & impact & bacteria & 2 & 1 & 0 & 1 & 1.000 & 0.500 & 0.667 \\
+food & influence & DDF & 1 & 1 & 1 & 0 & 0.500 & 1.000 & 0.667 \\
+drug & impact & bacteria & 1 & 1 & 1 & 0 & 0.500 & 1.000 & 0.667 \\
+dietary supplement & administered & human & 1 & 1 & 1 & 0 & 0.500 & 1.000 & 0.667 \\
+drug & administered & human & 1 & 1 & 1 & 0 & 0.500 & 1.000 & 0.667 \\
+human & used by & biomedical technique & 3 & 3 & 4 & 0 & 0.429 & 1.000 & 0.600 \\
+chemical & produced by & microbiome & 4 & 4 & 6 & 0 & 0.400 & 1.000 & 0.571 \\
+bacteria & part of & microbiome & 3 & 3 & 6 & 0 & 0.333 & 1.000 & 0.500 \\
+microbiome & used by & biomedical technique & 6 & 3 & 3 & 3 & 0.500 & 0.500 & 0.500 \\
+chemical & impact & bacteria & 3 & 2 & 3 & 1 & 0.400 & 0.667 & 0.500 \\
+microbiome & compared to & microbiome & 3 & 1 & 0 & 2 & 1.000 & 0.333 & 0.500 \\
+bacteria & located in & human & 1 & 1 & 2 & 0 & 0.333 & 1.000 & 0.500 \\
+bacteria & influence & DDF & 3 & 2 & 4 & 1 & 0.333 & 0.667 & 0.444 \\
+chemical & located in & animal & 3 & 2 & 4 & 1 & 0.333 & 0.667 & 0.444 \\
+DDF & change abundance & microbiome & 5 & 2 & 2 & 3 & 0.500 & 0.400 & 0.444 \\
+bacteria & interact & chemical & 1 & 1 & 3 & 0 & 0.250 & 1.000 & 0.400 \\
+DDF & change abundance & bacteria & 2 & 1 & 3 & 1 & 0.250 & 0.500 & 0.333 \\
+microbiome & located in & anatomical location & 3 & 1 & 7 & 2 & 0.125 & 0.333 & 0.182 \\
+anatomical location & located in & human & 1 & 0 & 0 & 1 & 0.000 & 0.000 & 0.000 \\
+chemical & interact & chemical & 1 & 0 & 1 & 1 & 0.000 & 0.000 & 0.000 \\
+chemical & part of & chemical & 2 & 0 & 0 & 2 & 0.000 & 0.000 & 0.000 \\
+chemical & located in & human & 2 & 0 & 2 & 2 & 0.000 & 0.000 & 0.000 \\
+food & impact & microbiome & 1 & 0 & 1 & 1 & 0.000 & 0.000 & 0.000 \\
+food & administered & human & 2 & 0 & 0 & 2 & 0.000 & 0.000 & 0.000 \\
+\bottomrule
+\end{tabular}

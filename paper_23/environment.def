@@ -1,0 +1,79 @@
+Bootstrap: docker
+From: ubuntu:24.04
+
+%labels
+    Name paper_23-cleanr
+    Description CLEANR RAG+LLM environment for GutBrainIE CLEF 2025
+    Python 3.12
+
+%environment
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+    export PATH=/opt/venv/bin:$PATH
+    # Ollama endpoint (host machine, passed at runtime)
+    export OPENAI_API_BASE=${OPENAI_API_BASE:-http://localhost:11434/v1}
+    export OPENAI_API_KEY=${OPENAI_API_KEY:-ollama}
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq && apt-get install -y --no-install-recommends \
+        python3.12 python3.12-venv python3.12-dev \
+        python3-pip build-essential git curl ca-certificates \
+        libpq-dev && \
+        rm -rf /var/lib/apt/lists/*
+
+    # Create virtual environment
+    python3.12 -m venv /opt/venv
+    /opt/venv/bin/pip install --upgrade pip wheel setuptools
+
+    # Core RAG + DB deps
+    /opt/venv/bin/pip install \
+        openai>=1.62.0 \
+        langchain>=0.3.18 \
+        langchain-openai>=0.3.0 \
+        langchain-huggingface>=0.1.2 \
+        langchain-community>=0.3.0 \
+        sentence-transformers>=3.4.1 \
+        pgvector>=0.3.6 \
+        "psycopg[binary]>=3.2.5" \
+        sqlalchemy>=2.0.38
+
+    # Prompt templating + output parsing
+    /opt/venv/bin/pip install \
+        pydantic>=2.0 \
+        json-repair>=0.36.0 \
+        pystache>=0.6.8 \
+        chevron>=0.14.0
+
+    # Dataset handling
+    /opt/venv/bin/pip install \
+        datasets>=3.2.0 \
+        tqdm>=4.67.1 \
+        numpy \
+        pandas
+
+    # Training (LoRA fine-tuning — optional)
+    # CUDA 12.8 wheels required for Blackwell (sm_121, GB10)
+    /opt/venv/bin/pip install \
+        torch \
+        --index-url https://download.pytorch.org/whl/cu128
+    /opt/venv/bin/pip install \
+        torchtune>=0.5.0 \
+        peft>=0.14.0 \
+        transformers>=4.48.3
+
+    # Jupyter for notebooks
+    /opt/venv/bin/pip install jupyter ipykernel ipywidgets
+
+    # llama-cpp-agent for constrained generation (CPU build; override with GPU at runtime)
+    /opt/venv/bin/pip install \
+        llama-cpp-python \
+        "llama-cpp-agent @ git+https://github.com/Maximilian-Winter/llama-cpp-agent.git" \
+        gguf>=0.16.3
+
+    # Evaluation + plotting
+    /opt/venv/bin/pip install \
+        matplotlib seaborn scikit-learn
+
+%runscript
+    exec /opt/venv/bin/python "$@"

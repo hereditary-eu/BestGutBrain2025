@@ -1,0 +1,60 @@
+Bootstrap: docker
+From: nvidia/cuda:12.8.0-runtime-ubuntu24.04
+
+%labels
+    Name paper_27-icue-bert
+    Description BioLinkBERT NER+RE environment for GutBrainIE CLEF 2025 (paper_27 ICUE team)
+    Python 3.12
+
+%environment
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+    export PATH=/opt/venv/bin:$PATH
+    export HF_HOME=/home/knife/.cache/huggingface
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+
+    # Ubuntu 24.04 ships Python 3.12 natively — no PPA needed
+    apt-get update -qq && apt-get install -y --no-install-recommends \
+        python3.12 python3.12-venv python3.12-dev python3-pip \
+        build-essential git curl ca-certificates && \
+        rm -rf /var/lib/apt/lists/*
+
+    python3.12 -m venv /opt/venv
+    /opt/venv/bin/pip install --upgrade pip wheel setuptools
+
+    # PyTorch with CUDA 12.8 wheels
+    /opt/venv/bin/pip install \
+        torch \
+        torchvision \
+        --index-url https://download.pytorch.org/whl/cu128
+
+    # Pin tokenizers to 0.21.x so it is compatible with transformers 4.x
+    /opt/venv/bin/pip install "tokenizers==0.21.1"
+
+    # HuggingFace ecosystem — pin transformers to 4.x so original ICUE
+    # training scripts work without API-compatibility patches
+    /opt/venv/bin/pip install \
+        "transformers==4.48.3" \
+        "datasets>=2.0,<4.0" \
+        accelerate \
+        evaluate \
+        safetensors \
+        "huggingface-hub>=0.20"
+
+    # Hydra (ICUE training/preprocessing scripts use @hydra.main)
+    /opt/venv/bin/pip install "hydra-core>=1.3" "omegaconf>=2.3"
+
+    # NLP evaluation
+    /opt/venv/bin/pip install seqeval nltk
+
+    # Analysis / numerical
+    /opt/venv/bin/pip install \
+        numpy pandas matplotlib seaborn scikit-learn scipy tqdm
+
+    # Jupyter
+    /opt/venv/bin/pip install jupyter ipykernel ipywidgets
+
+%runscript
+    exec /opt/venv/bin/python "$@"

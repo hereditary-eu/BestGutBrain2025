@@ -1,0 +1,657 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{caption}
+\usepackage{makecell}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{titlesec}
+
+\geometry{a4paper, top=1.8cm, bottom=1.9cm, left=2cm, right=2cm}
+
+%, compact layout tuning, 
+\titleformat*{\section}{\large\bfseries}
+\titleformat*{\subsection}{\normalsize\bfseries}
+\titlespacing*{\section}{0pt}{6pt plus 2pt minus 1pt}{3pt}
+\titlespacing*{\subsection}{0pt}{5pt plus 1pt minus 1pt}{2pt}
+\titlespacing*{\paragraph}{0pt}{4pt plus 1pt minus 1pt}{0.7em}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{0.96}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlist{topsep=2pt,itemsep=1pt,parsep=0pt,partopsep=0pt}
+\setlength{\emergencystretch}{3em}
+
+\definecolor{gold}{HTML}{f5c242}
+\definecolor{silver}{HTML}{c0c0c0}
+\definecolor{bronze}{HTML}{cd7f32}
+\definecolor{lightgray}{HTML}{f2f2f2}
+\definecolor{highlight}{HTML}{fff3cd}
+\definecolor{darkgreen}{HTML}{1a7a1a}
+\definecolor{darkred}{HTML}{9b1c1c}
+
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\rank}[1]{\textsuperscript{(#1)}}
+\newcommand{\na}{---}
+\newcommand{\gap}[1]{{\color{darkred}$-$#1}}
+\newcommand{\gain}[1]{{\color{darkgreen}$+$#1}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{Additional Material}\\[0.5em]
+       \large Comparative Analysis of GutBrainIE CLEF 2025 Systems\\
+       Against the Gut-Instincts Pipeline}
+
+\author{
+  Lasse Ryge Andersen\quad
+  Mikkel Hagerup Dolmer\quad
+  Marius Ihlen Gardshodn\\
+  Juan Manuel Rodriguez\quad
+  Daniele Dell'Aglio\\[0.5em]
+  \small Department of Computer Science, Aalborg University, Aalborg, Denmark
+}
+
+\date{}
+
+\begin{document}
+\maketitle
+%\tableofcontents
+
+%--------------------------------------------------------------------------
+\section{Overview}
+%--------------------------------------------------------------------------
+
+This document extends Andersen et al.~\cite{gutinstincts-paper} by analyzing error patterns in three
+GutBrainIE CLEF 2025 systems on NER (subtask 6.1) and Ternary Tag-Based Relation Extraction (TT-RE, subtask 6.2.2).
+The three were chosen for leaderboard standing and architectural diversity:
+
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{CLEANR}~\cite{cleanr} (ToGS, Graz), retrieval-augmented generation
+        (RAG) with constrained LLM output.
+  \item \textbf{ICUE}~\cite{icue} (Edinburgh/Zurich/Imperial), a BERT-based NER ensemble
+        with a binary RE classifier and a generative LLM component for mention-based RE.
+  \item \textbf{CRF+BERT}~\cite{crfbert} (\texttt{ataupd2425-pam}, Padova), Conditional
+        Random Fields with hand-engineered features plus fine-tuned BiomedBERT for NER and RE.
+\end{itemize}
+
+Beyond the official leaderboard results, we provide \textbf{independent replication} on the
+development set using each system's public code, open-source models, and the shared GutBrainIE
+data. All scores are micro-averaged precision, recall, and F$_1$, the official metric.
+
+%--------------------------------------------------------------------------
+\section{Systems Overview}
+%--------------------------------------------------------------------------
+
+Table~\ref{tab:systems} summarises each system's architecture along the design dimensions
+relevant to NER and TT-RE.
+
+\begin{table}[ht]
+\centering
+\caption{Architecture overview of the four systems. The \emph{Team} column gives the CLEF
+  leaderboard team name (as used in Table~\ref{tab:full-leaderboard}); the remaining columns
+  summarise the NER approach, TT-RE approach, and GutBrainIE training tiers.}
+\label{tab:systems}
+\setlength{\tabcolsep}{5pt}
+\scalebox{0.7}{
+\begin{tabularx}{\textwidth}{llXXX}
+\toprule
+\textbf{System} & \textbf{Team} & \textbf{NER approach} & \textbf{TT-RE (6.2.2) approach} & \textbf{Training tiers} \\
+\midrule
+\textbf{Gut-Instincts} & Gut-Instincts
+  & Entity-level majority vote over 9 biomedical BERT models (BioLinkBERT, BiomedBERT, BiomedElectra), quality-weighted
+  & Ensemble of 3 binary BioLinkBERT classifiers; entity-marker prompts; negative ratio 10:1
+  & Platinum, gold, silver, bronze (weighted) \\
+\addlinespace
+\textbf{ICUE}~\cite{icue} & ICUE
+  & MINK span-level ensemble of BiomedBERT-large/base and BioLinkBERT-large (up to 11 model runs; retain span if $\geq K$ agree)
+  & Ensemble of BioLinkBERT-large binary classifiers over resampled negative splits (positives fixed); legal-predicate dict; entity-marker prompts; fine-tuned LLM (DeepSeek-R1-Distill-Qwen-7B) post-hoc verifier over positive predictions
+  & Not specified (all tiers implied) \\
+\addlinespace
+\textbf{CRF+BERT}~\cite{crfbert} & ataupd2425-pam
+  & Two parallel approaches: (1) \texttt{sklearn-crfsuite} with 12 hand-engineered features and NLTK POS tags; (2) BiomedBERT token classifier fine-tuned from BioSyn-SapBERT
+  & BiomedBERT-base binary classifier; entity pairs sampled from NER output; configurable negative ratio (1--3)
+  & Platinum, gold, silver, bronze \\
+\addlinespace
+\textbf{CLEANR}~\cite{cleanr,cleanr2} & ToGS \& ONTUG
+  & \emph{None}, system addresses only RE subtasks
+  & RAG-augmented LLM (top-$k$=5 similar training examples retrieved via pgvector); constrained JSON output via GBNF grammar; optional LoRA fine-tune of Hermes-3-Llama-3.2-3B
+  & Platinum, gold, silver, bronze (re-weighted by similarity score) \\
+\bottomrule
+\end{tabularx}
+}
+\end{table}
+
+%--------------------------------------------------------------------------
+\section{Official CLEF 2025 Leaderboard Results}
+%--------------------------------------------------------------------------
+
+We summarise the official NER (subtask 6.1) and TT-RE (subtask 6.2.2) test results below;
+ranks are over the full 16 NER and 13 TT-RE submissions, and Table~\ref{tab:full-leaderboard}
+lists the top-3 teams per subtask.
+
+\subsection{Named Entity Recognition (Subtask 6.1)}
+
+Gut-Instincts (0.8382) and ICUE (0.8331) are near-identical on NER test (gap 0.0051), both
+within 0.0026 of the CLEF best (GutUZH, 0.8408). CRF+BERT ranks 13th at 0.7247 ($-$0.1161
+from the leader), despite a competitive dev score for its BERT variant
+(Section~\ref{sec:replication}). CLEANR does not address NER.
+
+\subsection{Ternary Tag-Based Relation Extraction (Subtask 6.2.2)}
+
+Gut-Instincts ranks first in TT-RE at 0.6866, ahead of CRF+BERT (0.6458, $-0.0408$; 6.3\%
+relative) and ICUE (0.6093, $-0.0773$; 12.7\% relative). CRF+BERT's 2nd-place RE exceeds
+ICUE despite weaker NER, indicating a well-calibrated BiomedBERT RE classifier. CLEANR does
+only RE and posts the lowest dev score. Table~\ref{tab:full-leaderboard} gives the full
+top-3 across all four subtasks.
+
+\begin{table}[ht]
+\centering
+\caption{CLEF 2025 GutBrainIE leaderboard: top-3 teams per subtask (test micro-F$_1$).
+  Gut-Instincts entries highlighted; team names for the four analysed systems (Gut-Instincts,
+  \texttt{ataupd2425-pam} = CRF+BERT, ICUE, ToGS = CLEANR) are given in
+  Table~\ref{tab:systems}. Data from~\cite{gutinstincts-paper}.}
+\label{tab:full-leaderboard}
+\setlength{\tabcolsep}{4pt}
+\footnotesize
+\begin{tabular}{clcclcclcclc}
+\toprule
+\multicolumn{3}{c}{\textbf{NER (6.1)}} &
+\multicolumn{3}{c}{\textbf{BT-RE (6.2.1)}} &
+\multicolumn{3}{c}{\textbf{TT-RE (6.2.2)}} &
+\multicolumn{3}{c}{\textbf{TM-RE (6.2.3)}} \\
+\cmidrule(lr){1-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}
+Pos & Team & F$_1$ & Pos & Team & F$_1$ & Pos & Team & F$_1$ & Pos & Team & F$_1$ \\
+\midrule
+1 & GutUZH & 0.8408 & \cellcolor{lightgray}1 & \cellcolor{lightgray}Gut-Instincts & \cellcolor{lightgray}\textbf{0.6864} & \cellcolor{lightgray}1 & \cellcolor{lightgray}Gut-Instincts & \cellcolor{lightgray}\textbf{0.6866} & \cellcolor{lightgray}1 & \cellcolor{lightgray}Gut-Instincts & \cellcolor{lightgray}\textbf{0.4635} \\
+\cellcolor{lightgray}2 & \cellcolor{lightgray}Gut-Instincts & \cellcolor{lightgray}\textbf{0.8382} & 2 & ONTUG & 0.6573 & 2 & ataupd2425-pam & 0.6458 & 2 & Graphwise-1 & 0.3729 \\
+3 & NLPatVCU & 0.8370 & 3 & Graphwise-1 & 0.6538 & 3 & ONTUG & 0.6443 & 3 & ICUE & 0.3651 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%--------------------------------------------------------------------------
+\section{Independent Replication Results}
+\label{sec:replication}
+%--------------------------------------------------------------------------
+
+We independently replicated each pipeline from public code and open-source models,
+evaluating on the GutBrainIE \textbf{development set} (40 documents), the only
+ground-truth labels outside the hidden test set, as task-level micro-F$_1$ under the
+official CLEF protocol.
+
+\subsection{Replication Methodology}
+
+\paragraph{Code provenance.}
+The systems differ in how much original code was available:
+
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{CLEANR}, original code (submodule \texttt{paper\_23/CLEANR}) used
+    directly; we called their \texttt{inference.py} with \texttt{--model-provider}
+    \texttt{openai} redirected to Ollama, adding only wrapper scripts. Although CLEANR was
+    part of two submissions~\cite{cleanr,cleanr2}, we replicated the first~\cite{cleanr} because 
+    it is the only one with a public code release and Datseris et al.~\cite{cleanr2} argue that
+    the hybrid approach combines the strengths of both methods.  
+  \item \textbf{ICUE}, the team's own Hydra training pipeline (submodule
+    \texttt{paper\_27/}\allowbreak\texttt{bioasq2025}: \texttt{src/ner/}\allowbreak\texttt{train/main.py},
+    \texttt{src/re/}\allowbreak\texttt{train/main.py}) run directly, with
+    \texttt{paper\_27/}\allowbreak\texttt{src/} reduced to thin data-prep and
+    prediction-collection wrappers. (An earlier version wrongly treated the submodule as
+    predictions-only and reimplemented the modelling from scratch.)
+  \item \textbf{CRF+BERT}, no public repository; \texttt{paper\_33/src/} is a full
+    independent reimplementation from the paper description. Notice that the description
+    of the RE model is underdetermined: the paper pins no negative ratio, optimizer, or checkpoint selection.
+    Therefore the replication may not match the original system's performance, and the official leaderboard score 
+    should be treated as ground truth for this model. 
+\end{itemize}
+
+\paragraph{Reimplementation caveat.}
+Because CRF+BERT is reimplemented from the paper alone, its paper-vs-replication gaps may
+stem from unspecified implementation choices (negative sampling, tokenisation, optimizer,
+checkpoint selection) rather than model or compute differences. ICUE, run from the authors'
+own code, instead reflects deliberate configuration and scope differences (fewer negative
+splits, no ensembling, no LLM verifier). Gaps in Tables~\ref{tab:ner-replication} and \ref{tab:re-replication} should
+be read with this distinction in mind; the goal is to identify each pipeline's load-bearing
+components, not to reproduce leaderboard scores.
+
+Each system was replicated with the following setup:
+
+\begin{description}[leftmargin=2em, style=nextline]
+  \item[ICUE~\cite{icue}]
+    Three NER models trained via the original \texttt{bioasq2025} pipeline (15 epochs each):
+    \texttt{BioLinkBERT-large}, \texttt{BiomedBERT-large-uncased-abstract}, and
+    \texttt{BiomedBERT-base-uncased-abstract-fulltext}; MINK ensemble at $K=2$ (retain span
+    if $\geq 2$ of 3 agree). RE: one \texttt{BioLinkBERT-large} binary classifier (original
+    \texttt{src/re/train/main.py}, 3~epochs, one balanced 1.2:1 negative:positive split with
+    positives fixed, the paper pins no exact ratio, only ``balanced versions''), evaluated
+    on all legal pairs from the \emph{gold} dev entities, per the paper's own ground-truth-NER
+    protocol. Not replicated: the negative-split ensemble and the LLM post-hoc verifier (both
+    in Section~\ref{sec:re_discussion}).
+
+  \item[CRF+BERT~\cite{crfbert}]
+    CRF: \texttt{sklearn-crfsuite} with 12 features (word shape, suffixes, NLTK POS).
+    BERT NER: fine-tuned from \texttt{dmis-lab/biosyn-sapbert-bc2gn}.
+    RE: \texttt{BiomedNLP-BiomedBERT-base-uncased-abstract} binary classifier with
+    negative ratio 2:1.
+
+  \item[CLEANR~\cite{cleanr}]
+    PostgreSQL+pgvector RAG index over training data (\texttt{all-MiniLM-L6-v2} embeddings,
+    top-$k$=5). Ollama\footnote{Ollama: \url{https://ollama.com/}} serves \texttt{hermes3:8b}
+    and \texttt{gemma4:31b} via the OpenAI-compatible API; GBNF grammar constraints being
+    unavailable in Ollama, JSON schema validation was used instead. LoRA fine-tuning was not
+    performed ($\sim$12h on RTX 8000).
+\end{description}
+
+\subsection{NER Replication}
+
+\begin{table}[ht]
+\centering
+\caption{NER replication on the GutBrainIE dev set (micro-F$_1$). ``Paper dev'' = best
+  reported dev score from the system paper; ``Ours dev'' = our replication.}
+\label{tab:ner-replication}
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{System} & \textbf{Configuration} & \textbf{Paper dev F$_1$} & \textbf{Ours dev F$_1$} \\
+\midrule
+\multirow{2}{*}{ICUE} & 3-model MINK $K$=2 ensemble, original training code (ours) & ---& 0.8072 \\
+                       & 5-model ensemble (paper) & 0.8401 & ---\\
+\addlinespace
+\multirow{2}{*}{CRF+BERT} & BERT NER (biosyn-sapbert-bc2gn-12) & 0.6548 & 0.8185 \\
+                            & CRF NER (customCRF-OVER)$^*$ & 0.478 & 0.7783 \\
+\addlinespace
+\multirow{2}{*}{CLEANR} & Hermes3 (3B vs 8B)  & 0.03 & 0.06 \\
+                            & Gemma4 (31B) & --- & 0.10 \\
+\bottomrule
+\multicolumn{4}{l}{\small $*$\,Table~3 of~\cite{crfbert} reports separate dev scores per model: 6 BERT-family variants} \\
+\multicolumn{4}{l}{\small (0.605--0.707) and 2 CRF variants, customCRF-OVER (0.478, shown) and customCRF-default} \\
+\multicolumn{4}{l}{\small (0.437), they are not conflated, and CRF trails BERT by a much larger margin than a} \\
+\multicolumn{4}{l}{\small single shared score would suggest.} \\
+\end{tabular}
+\end{table}
+
+Our ICUE NER replication (3-model MINK $K$=2) reaches 0.8072, a gap of \gap{0.0329} from
+the paper's 5-model ensemble (0.8401). Individual models score BioLinkBERT-large 0.7787,
+BiomedBERT-large 0.7870, BiomedBERT-base 0.7860 (the paper reports no per-model dev scores).
+The ensemble beats all three (0.8072 vs.\ 0.779--0.787) by suppressing false positives (fp
+236--271 per model to 192 for the ensemble, at essentially unchanged true positives), a
+precision-oriented span-agreement filter. The residual gap is partly ensemble size (3 vs.\
+$\geq$5 models).
+
+Our CRF+BERT BERT NER replication (0.8185) far exceeds the paper's dev score for the same
+test-leaderboard model, biosyn-sapbert-bc2gn-12 (0.6548). Although it is unclear the
+source of this discrepancy, it is hard to assess without the original code while it is out-of-the-scope of this extension. 
+The same effect inflates our CRF replication (0.7783 vs.\ the paper's
+best CRF, customCRF-OVER 0.478; customCRF-default 0.437). This does not mean CRF ``catches
+up'' to BERT: both gain from the same evaluation advantage, and the paper's own BERT-vs-CRF
+gap (0.65 vs.\ 0.44--0.48) is the trustworthy comparison.
+
+Finally, CLEANR performance is in line with the paper's own dev scores (0.03--0.10), which are far below the other systems. 
+The main difference is the used model in our replication (Hermes3 8B vs. Gemma4 31B), which is reflected in the dev 
+scores (0.06 vs. 0.10).
+
+\subsection{TT-RE Replication}
+
+\begin{table}[ht]
+\centering
+\caption{TT-RE (subtask 6.2.2) replication on the GutBrainIE dev set (task-level micro-F$_1$;
+  all rows use gold dev entities as RE candidate pairs, the protocol of both the papers and
+  our replications). ``Paper dev'' = reported dev F$_1$; ``Ours dev'' = our replication.}
+\label{tab:re-replication}
+\small
+\begin{tabular}{lp{6.3cm}cc}
+\toprule
+\textbf{System} & \textbf{Configuration} & \textbf{Paper dev F$_1$} & \textbf{Ours dev F$_1$} \\
+\midrule
+\multirow{3}{*}{ICUE} & Full submitted system: BioLinkBERT-large ensemble across negative-sample splits + LLM post-hoc verifier & 0.7477 & ---\\
+                       & Ensemble only, no LLM verifier (run17)$^\S$ & 0.7417 & ---\\
+                       & Single BioLinkBERT-large model, no ensemble, no verifier (ours) & ---& 0.664 \\
+\addlinespace
+\multirow{2}{*}{CRF+BERT} & Task-level F$_1$, gold NER (oracle) & ---& 0.4983 \\
+                            & Task-level F$_1$, BERT NER (ours) & ---& \emph{lower}$^\dagger$ \\
+\addlinespace
+\multirow{2}{*}{CLEANR} & \texttt{gemma4:31b} via Ollama, JSON schema & $\leq$0.35$^\ddagger$ & 0.3370 \\
+                         & \texttt{hermes3:8b} via Ollama, JSON schema & ---& 0.2520 \\
+\bottomrule
+\multicolumn{4}{l}{\small $\S$\,run17 and run22 in Table~7 of~\cite{icue}; both generate RE candidates from} \\
+\multicolumn{4}{l}{\small ground-truth dev entities, exactly as our replication does, they differ only in the} \\
+\multicolumn{4}{l}{\small LLM verifier post-processing step, which run22 (the submitted system) adds.} \\
+\multicolumn{4}{l}{\small $\dagger$\,Task-level F$_1$ using predicted NER (BERT) is further reduced by NER error propagation;} \\
+\multicolumn{4}{l}{\small exact value omitted as it conflates NER and RE errors.} \\
+\multicolumn{4}{l}{\small $\ddagger$\,CLEANR's paper reports dev F$_1 \leq 0.35$ for the strongest closed-source LLM (OpenAI 4o-mini);} \\
+\multicolumn{4}{l}{\small fine-tuned Hermes-3-Llama-3.2-3B was not replicated (12h LoRA training).} \\
+\end{tabular}
+\end{table}
+
+Key observations on the RE replication:
+
+\paragraph{ICUE precision gap: ensembling, not evaluation metric.}
+An earlier version blamed a metric mismatch; running the authors' own code shows this is
+wrong, their paper already reports the same task-level triple F$_1$ and, like us, builds
+RE candidates from \emph{ground-truth} NER entities. The explanation is architectural. Our
+single model reaches P=0.514, R=0.935, F$_1$=0.664 (high recall, low precision), which
+\cite{icue} identifies as the signature of its binary classifier under many negative pairs.
+Two deliberately unreplicated components close the gap:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.2em]
+  \item \textbf{Negative-split ensembling}, one model per resampled-negative split
+    (positives fixed), ensembled to cut sampling variance. This is the primary lever:
+    ensemble-only, no verifier (run17 in Table~7 of~\cite{icue}), reaches dev F$_1$=0.7417.
+  \item \textbf{LLM post-hoc verifier}, fine-tuned DeepSeek-R1-Distill-Qwen-7B filtering
+    positive predictions, adds only 0.006 (0.7417 to 0.7477, run22).
+\end{enumerate}
+Since the paper pins no single negative ratio, ratio tuning alone will not reproduce it; the
+two direct levers for the remaining gap are ensembling negative splits and raising the
+inference threshold (0.5 to 0.7--0.8) on the existing model, which needs only re-inference.
+
+\paragraph{CRF+BERT RE oracle gap.}
+Even with gold (oracle) NER, our CRF+BERT RE reaches only 0.4983, well below the paper's
+oracle 0.781 (P=0.751, R=0.813)~\cite{crfbert}. This is likely due to the paper's unspecified 
+methodology for classifying, negative sampling, optimizer, and checkpoint selection. In this regard,
+we choose to keep our replication for the sake of consistency, but it is important to note that 
+the original paper's results should be treated as the ground truth for this model.
+
+\paragraph{CLEANR without constraints.}
+CLEANR's key innovation is grammar-constrained (GBNF) LLM output. GBNF is unavailable through
+Ollama, so we substitute (looser) JSON schema validation. \texttt{gemma4:31b} reaches 0.337,
+close to the paper's best RAG result (0.35, OpenAI 4o-mini); \texttt{hermes3:8b} reaches only
+0.252, reflecting the 8B-vs-31B quality gap on structured generation. The LoRA variant was
+not replicated (12h training on specialised hardware).
+
+%--------------------------------------------------------------------------
+\section{Discussion}
+%--------------------------------------------------------------------------
+
+\subsection{NER: The Same Labels Fail Everywhere; Only the Failure Shape Differs}
+
+Gut-Instincts and ICUE both score strongly in aggregate (0.851 and 0.807). For
+Gut-Instincts, \textit{animal} (F$_1$=0.986) and \textit{human} (0.960) are near-perfect,
+while three labels drive the errors~\cite{gutinstincts-paper}: \textbf{gene} (0.30, $n$=39;
+94\% of its errors are wrong-label, mostly the more frequent \textit{chemical}),
+\textbf{biomedical technique} (0.65, $n$=36), and \textbf{food} (0.67, $n$=26).
+
+The same three labels are ICUE's worst, in the same rank order
+(Figure~\ref{fig:ner_competing}, right): gene 0.259 (range 0.246--0.276 across its three
+models), food 0.556 (0.556--0.667), biomedical technique 0.611 (0.560--0.611). Its
+easy-label ceiling is lower and less uniform (\textit{human} 0.965 but \textit{animal} only
+0.857). The gene mechanism matches Gut-Instincts: of 39 gold, 32 are missed and 30 (94\%,
+the identical fraction) go to \textit{chemical}. Food is more mixed, of 16 false
+negatives, 5 become \textit{dietary supplement}, 2 \textit{chemical}, 9 are missed entirely
+--- with \emph{zero} food false positives, so its recogniser is precision-perfect but
+recall-starved rather than confused.
+
+CRF+BERT's worst three are again gene (0.346), food (0.514), biomedical technique (0.571),
+same order (Figure~\ref{fig:ner_competing}, left). Three architecturally unrelated systems
+converging on the same three labels is strong evidence they are hard because of the task
+schema (gene/chemical and food/dietary-supplement overlap, biomedical technique's surface-form
+diversity), not any one model family. What differs is the failure's \emph{shape}, not its
+location: Gut-Instincts collapses sharply on exactly these three and is near-ceiling
+elsewhere; ICUE is mostly concentrated but a little more spread (animal 0.857); CRF+BERT
+never reaches a near-ceiling label at all (best is \textit{human}, 0.939, short of both
+transformers' bests), so its gap (test F$_1$=0.7247, $-$0.1135) is these three weak spots
+\emph{plus} a broad, low-grade tax across every label, consistent with word-shape/POS
+features lacking transformer semantics. Concentrated vs.\ diffuse failure, not \emph{which}
+labels fail, distinguishes these architectures. RE (Section~\ref{sec:re_discussion}) inverts
+this: \emph{which} predicates are hard varies by architecture, even as \emph{how} the BERT
+systems over-predict converges just as cleanly. CLEANR includes no NER component.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[t]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{../paper_27/analysis/figures/ner_best_model_per_label_prf}
+    \caption{ICUE: per-label F\textsubscript{1}, MINK $K$=2 ensemble (per-model numbers in
+      the text were recomputed separately from raw outputs).}
+    \label{fig:icue_ner_models}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.49\textwidth}
+    \includegraphics[width=\textwidth]{../paper_33/analysis/figures/ner_best_model_per_label_prf}
+    \caption{CRF+BERT best model (BiomedBERT): per-label P/R/F\textsubscript{1}.}
+    \label{fig:crf_ner_per_label}
+  \end{subfigure}%
+  \caption{NER for the two other NER-capable systems. All three share the same three
+    hardest labels (gene, food, biomedical technique) in the same rank order.
+    }
+  \label{fig:ner_competing}
+\end{figure}
+
+\subsection{RE: Error Mode Profiles Across Three Approaches}
+\label{sec:re_discussion}
+
+All three BERT-based systems share the same basic TT-RE formulation, a binary
+classifier over entity-type pairs with entity markers and a legal-predicate constraint
+--- yet their precision--recall profiles and failure types differ in instructive ways.
+
+\paragraph{Gut-Instincts: systematic over-prediction with a calibrated distribution.}
+The 3-ensemble predicts 268 triples against 230 gold (P=0.709, R=0.826). Its top
+false-positive type is \textbf{subject/object type not in gold} (67 and 59 of 170 FPs), 
+triples whose subject or object type never participates in \emph{any} gold relation for the
+document; \emph{pure hallucination} (a plausible but unseen combination) is only 27,
+fourth-ranked. Yet the predicted predicate distribution mirrors gold with a Jensen--Shannon
+divergence of only 0.104~\cite{gutinstincts-paper}: the model knows \emph{what} to predict,
+only not \emph{when} to withhold. \textit{Located in} (gold=43, FP=39) and \textit{impact}
+(gold=23, FP=20) are the highest-volume FP sources; the full taxonomy is
+in~\cite{gutinstincts-paper}.
+
+\paragraph{CRF+BERT: strong RE architecture, weakened by NER cascade.}
+With gold (oracle) NER, CRF+BERT's best RE reaches micro-F$_1$=0.781 (P=0.751,
+R=0.813)~\cite{crfbert}, above Gut-Instincts' test score, so with NER held constant its
+BiomedBERT classifier is at least as capable. Its test submission scores only 0.6458 because
+it uses its own 13th-ranked NER. The tag-based formulation partly shields RE: NER errors hurt
+only on entity-type misclassification, not missed or mis-spanned mentions, hence 2nd-place
+RE despite 13th-place NER. (Our oracle-NER replication reaches only 0.498, far below 0.781,
+reflecting underdetermined implementation choices; treat the official test scores as more
+reliable.)
+
+\paragraph{ICUE: ensembling and LLM verification as an explicit rejection strategy.}
+ICUE builds rejection into the pipeline in two stages: ensembling BioLinkBERT-large
+classifiers over resampled negative splits (dev F$_1$=0.7417, no verifier), then a fine-tuned
+LLM post-hoc filter (0.7477). Our single-model, unverified replication isolates neither:
+P=0.514, R=0.935, F$_1$=0.664, the most extreme over-prediction of the three BERT systems,
+which the paper attributes to the same cause as Gut-Instincts' over-firing (far more legal
+negatives than positives, too little suppression). The three thus span a spectrum of
+rejection strategies: Gut-Instincts tunes one global negative ratio, CRF+BERT inherits
+whatever its NER implies, and ICUE makes rejection a dedicated stage (ensembling, then
+verifier), the most effective at raising precision without sacrificing recall.
+
+\paragraph{Negative sampling as a precision lever.}
+Gut-Instincts uses a 10:1 negative ratio chosen by ablation~\cite{gutinstincts-clef25};
+CRF+BERT sweeps norel\_ratio 1--3, helping 6.2.1 more than 6.2.2. The JSD result shows
+sampling alone is insufficient, the model still over-generates when a relation is
+plausible, so a post-hoc rejection mechanism (confidence threshold or non-relation
+classifier) is the most direct path to further gains.
+
+\paragraph{Cross-system error profile comparison.}
+The systems occupy distinct error positions. BERT systems over-predict (recall $>$ precision
+everywhere): Gut-Instincts on test (P=0.628, R=0.757), CRF+BERT under oracle NER (P=0.751,
+R=0.813; its test P/R are unpublished, only F$_1$=0.6458), and single-model ICUE (P=0.514,
+R=0.935). The FP taxonomy, now computed for all three, shares an identical top two in the
+same order, \textit{subject-type not in gold} and \textit{object-type not in gold}
+(Gut-Instincts 67, 59 of 170; CRF+BERT oracle 95, 61 of 207; ICUE 68, 61 of 203), while
+\emph{pure hallucination} is a smaller third/fourth category everywhere (27--44). All three
+over-generate mainly by pairing entity types that never legitimately co-occur, not by
+recombining valid components. CLEANR instead under-predicts: precision 0.40--0.43, recall
+0.18 (8B) to 0.29 (31B), failing by \emph{omission}. The directions are structurally
+different: the BERT systems' over-generation could be suppressed by a rejection classifier
+trained on their own output (the JSD evidence and the shared entity-type-plausibility signal
+support this), whereas omission needs a different recall strategy (more passes, higher
+temperature, a complementary high-recall classifier), since the grammar blocks speculation.
+As suggestive cross-task evidence, the CLEANR$\cup$Graphwise union on 6.2.1 reaches only 0.66
+dev F$_1$.
+
+\paragraph{Do the same predicates fail across systems? Much less cleanly than in NER.}
+Where NER shares three hard labels across architectures, RE does not. Comparing per-predicate
+F$_1$ across Gut-Instincts (3-ensemble) / CLEANR (\texttt{gemma4:31b}) / ICUE (single model) /
+CRF+BERT (oracle NER), a small core of low-frequency predicates is hard everywhere, 
+\textit{interact} ($n$=6: 0.40 / 0.00 / 0.34 / 0.00), \textit{compared to} ($n$=3: 0.50 /
+0.00 / 0.40 / 0.00), \textit{change abundance} ($n$=7: 0.35 / 0.31 / 0.29 / 0.21), but
+these are also the rarest (3--7 gold), so the overlap is as plausibly a sample-size effect as
+schema difficulty; NER's gene/food/biomedical-technique overlap ($n$=26--39, comparable to
+easy labels) is not. Beyond this core, each system's weak predicate differs by architecture
+family: \textit{produced by} is perfect for ICUE (1.00) but zero for CLEANR and CRF+BERT
+($n$=4); \textit{strike} works for both BERT classifiers (Gut-Instincts 0.778, ICUE 0.696)
+but is zero for CLEANR and CRF+BERT ($n$=9); \textit{is a} likewise (Gut-Instincts 0.828,
+ICUE 0.897) but near-zero for CLEANR (0.083, 1 of 16) and zero for CRF+BERT. We flag the
+CRF+BERT numbers as provisional: its oracle-NER replication (F$_1$=0.498) trails the paper's
+0.781 (Section~\ref{sec:replication}), and zero true positives on seven of seventeen
+predicates looks like a replication artifact, not a property of the true system. In short: at
+the level of \emph{FP mechanism} RE converges across architectures as cleanly as NER; at
+\emph{which predicate fails} it does not, the reverse emphasis from NER.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[t]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{../paper_27/analysis/figures/re_error_decomposition}
+    \caption{ICUE}
+    \label{fig:icue_re_errors}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[t]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{../paper_23/analysis/figures/re_error_decomposition}
+    \caption{CLEANR}
+    \label{fig:cleanr_re_errors}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[t]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{../paper_33/analysis/figures/re_error_decomposition}
+    \caption{CRF+BERT}
+    \label{fig:crfbert_re_errors}
+  \end{subfigure}
+  \caption{RE FP/FN decompositions.}
+  \label{fig:re_error_comparison}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[t]{0.70\textwidth}
+    \includegraphics[width=\textwidth]{../paper_27/analysis/figures/re_predicate_prf_heatmap}
+    \caption{ICUE}
+    \label{fig:icue_predicate_metrics}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[t]{0.80\textwidth}
+    \includegraphics[width=\textwidth]{../paper_23/analysis/figures/re_predicate_prf_heatmap}
+    \caption{CLEANR}
+    \label{fig:cleanr_predicate_metrics}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[t]{0.70\textwidth}
+    \includegraphics[width=\textwidth]{../paper_33/analysis/figures/re_predicate_prf_heatmap}
+    \caption{CRF+BERT}
+    \label{fig:crfbert_predicate_metrics}
+  \end{subfigure}
+  \caption{Per-predicate P/R/F\textsubscript{1} metrics.}
+  \label{fig:predicate_metrics}
+\end{figure}
+% \begin{figure}[htbp]
+%   \centering
+%   \includegraphics[width=0.78\textwidth]{../paper_27/analysis/figures/re_predicate_prf_heatmap}
+%   \caption{ICUE per-predicate P/R/F\textsubscript{1}.
+%     The three hardest predicates (interact, compared to, change abundance) are low-frequency
+%     (3--7 gold) and hard for all four systems; beyond that, the hardest predicate varies by
+%     architecture.}
+%   \label{fig:cleanr_predicate_metrics}
+% \end{figure}
+
+Figure~\ref{fig:re_error_comparison} shows the FP/FN decomposition for each system. The presented results
+show that there is a clear difference in the error profiles of the three systems, at least on the type of errors.
+Figure~\ref{fig:predicate_metrics} shows the per-predicate P/R/F\textsubscript{1} metrics for all the models.
+Points to a limited capability on CLEANR and CRF+BERT, while ICUE shows a more balanced performance across predicates. 
+These results are expected for CLEANR and ICUE as it is in line with the agregated metrics reported by the paper.
+The CRF+BERT is not clearly not replicating the original paper results. However, it is important to note that 
+most of the performance of our replication came from an small set of labels. This shows a strong limitation of
+using F$_1$ as a metric for this task, as it does not capture the performance across all labels. Moreover,
+overrepresented classes have a strong influence on the final F$_1$ score, which can be misleading when evaluating the model's performance,
+and the distribution of the dataset have a clear skwedness towards a small set of labels, e.g., ``located in'', ``target'', or ``linked to''. 
+
+\subsection{CLEANR: Grammar Constraints Enable Precision; Recall Is Structurally Limited}
+
+CLEANR's defining trait is a precision-favoured profile: the GBNF grammar emits only
+structurally valid triples (legal predicate, recognised entity-type pair) and RAG grounds
+them in similar training examples, giving micro-precision consistently above recall (best dev
+F$_1$=0.35, OpenAI 4o-mini~\cite{cleanr}). Our replication: \texttt{gemma4:31b} P=0.399,
+R=0.291 (F$_1$=0.337); \texttt{hermes3:8b} P=0.432, R=0.178 (F$_1$=0.252).
+
+Two factors compound the recall gap: model scale (8B 0.252 vs.\ 31B 0.337) and the absence of
+LoRA domain adaptation to the GutBrainIE predicate vocabulary, which the paper reports
+gives only marginal, precision-only F$_1$ gains, leaving recall unchanged.
+
+Unlike the BERT systems, CLEANR does not pair never-co-occurring entity types, the grammar
+rules that out, so its failure mode is \emph{omission}: a bounded, non-exhaustive set of
+triples per document. A union with a high-recall BERT classifier would help at some precision
+cost; the paper explores this with Graphwise, but only on 6.2.1 (union F$_1$=0.66 dev), not
+6.2.2. The lack of any NER component further limits CLEANR's applicability.
+
+
+%--------------------------------------------------------------------------
+\section{Conclusions}
+%--------------------------------------------------------------------------
+
+This study complements the official GutBrainIE CLEF 2025 leaderboard by providing an independent 
+replication and a comparative error analysis of three representative systems against the Gut-Instincts pipeline. 
+While the leaderboard ranks systems by aggregate micro-F$_1$, our analysis shows that overall performance 
+conceals substantial differences in how systems fail.
+
+\begin{enumerate}[label=\textbf{C\arabic*.}, leftmargin=3em]
+
+\item \textbf{The dominant error types are architecture-dependent, whereas the hardest labels are task-dependent.}
+Across all three NER-capable systems, the same entity types---\textit{gene}, \textit{food}, 
+and \textit{biomedical technique}---consistently produce the lowest F$_1$ scores despite their 
+different architectures. This suggests that these errors primarily arise from the annotation schema 
+and semantic overlap between labels rather than from individual model designs. In contrast, RE shows 
+the opposite behaviour: systems exhibit remarkably similar false-positive mechanisms (primarily 
+predicting relations between entity-type pairs that never occur in the gold annotations), yet the 
+predicates with the lowest performance vary substantially across architectures.
+
+\item \textbf{Error distributions reveal behaviour that aggregate metrics cannot capture.}
+Micro-F$_1$ is dominated by frequent entity and predicate classes, masking substantial variation 
+across the long tail of the label distribution. Several predicates receive near-perfect scores simply 
+because they are rare or easy, while common predicates such as \textit{located in}, \textit{target}, 
+and \textit{linked to} contribute disproportionately to the overall score. Likewise, our CRF+BERT 
+replication achieves much of its performance from a relatively small subset of predicates despite 
+failing completely on several others. Per-label and per-predicate analyses therefore provide a 
+substantially more informative characterization of model behaviour than aggregate scores alone.
+
+\item \textbf{The systems exhibit distinct precision--recall strategies that are reflected in their error distributions.}
+The BERT-based approaches consistently favour recall over precision, producing systematic 
+over-prediction of plausible but incorrect relations. Although their predicted predicate distributions 
+remain close to the gold distribution, they struggle to reject invalid candidate pairs. 
+CLEANR occupies the opposite extreme, where grammar-constrained generation effectively suppresses hallucinations 
+but limits recall through omission. These contrasting error profiles suggest that future improvements should 
+focus on architecture-specific error correction rather than universally increasing model capacity.
+
+\item \textbf{Replication confirms the importance of implementation details while validating the overall architectural conclusions.}
+Our ICUE replication reproduces the characteristic high-recall behaviour reported by the authors and 
+demonstrates that most of the remaining performance gap is explained by negative-split ensembling rather 
+than LLM verification. In contrast, the discrepancy between our CRF+BERT replication and the published results 
+likely reflects under-specified implementation choices, making the original leaderboard scores the more reliable 
+reference for that system. Despite these differences in absolute performance, the comparative error analyses 
+remain consistent across systems, supporting the broader conclusions regarding error types and error distributions.
+
+\end{enumerate}
+
+\section*{Generative AI Statement}
+
+Claude Code was used for setting up the rerun of the ICUE, CRF+BERT, and CLEANR systems and 
+for generating the analysis of their results.
+%--------------------------------------------------------------------------
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
