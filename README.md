@@ -114,19 +114,9 @@ upstream code.
 Everything runs inside Singularity/Apptainer containers (the two are compatible; the
 `paper_*` drivers invoke `apptainer`, the Gut-Instincts notebooks use `singularity`).
 
-**Gut-Instincts error analysis** — uses the project container `gutinstict.sif` and expects
+**Gut-Instincts error analysis** — The notebooks  expects
 the Gut-Instincts model predictions under `data_inference_results_new/` (NER ensemble +
-RE models; not committed to this repository):
-
-```bash
-# earlier analysis (notebooks/)
-singularity exec gutinstict.sif python3 notebooks/error_analysis.py
-
-# canonical analysis (notebooks2/) — run from inside the directory
-cd notebooks2
-python3 convert_to_ipynb.py     # regenerate .ipynb from the canonical .py sources
-singularity exec ../gutinstict.sif jupyter nbconvert --to notebook --execute re_evaluation.ipynb
-```
+RE models; not committed to this repository, see original paper.)
 
 **Competing-system replications** — build each container once, reproduce the predictions,
 then regenerate the analysis:
