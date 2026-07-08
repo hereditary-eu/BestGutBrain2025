@@ -13,7 +13,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = REPO_ROOT / "data" / "Annotations" / "Dev" / "json_format" / "dev.json"
 OUTPUT_DIR = REPO_ROOT / "paper_33" / "output"
 
-from data_utils import ENTITY_LABELS, RELATION_LABELS
+ENTITY_LABELS = [
+    "anatomical location", "animal", "bacteria", "biomedical technique", "chemical",
+    "DDF", "dietary supplement", "drug", "food", "gene", "human", "microbiome",
+    "statistical technique",
+]
+RELATION_LABELS = [
+    "administered", "affect", "change abundance", "change effect", "change expression",
+    "compared to", "impact", "influence", "interact", "is a", "is linked to",
+    "located in", "part of", "produced by", "strike", "target", "used by",
+]
 
 
 def load_gold(path=DATA_ROOT) -> dict:

@@ -4,3 +4,6 @@
 [submodule "paper_27/bioasq2025"]
 	path = paper_27/bioasq2025
 	url = https://github.com/biomedicalinformaticsgroup/bioasq2025
+[submodule "paper_33/ataupd2425-pam"]
+	path = paper_33/ataupd2425-pam
+	url = https://github.com/Pami01/ataupd2425-pam

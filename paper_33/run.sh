@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Run full paper_33 pipeline: CRF NER + BERT NER + BiomedBERT RE + evaluation.
+# The src/ wrappers drive the ORIGINAL ataupd2425-pam implementation
+# (git submodule paper_33/ataupd2425-pam) against this repo's data/.
 # Must be run from the paper_33/ directory.
 set -euo pipefail
 
@@ -12,10 +14,14 @@ SRC="$SCRIPT_DIR/src"
 SKIP_CRF=0
 SKIP_BERT_NER=0
 SKIP_RE=0
-NOREL_RATIO=2
+# Final replication parameters (see additional_material/comparison.tex):
+#   CRF: c1=c2=1e-06 and 0.1 (two operating points)
+#   BERT NER: biosyn-sapbert-bc2gn, 20 epochs, WeightedTokenTrainer
+#   RE: BiomedBERT-base, 18-way, negative ratio 10:1, 5 epochs
+NOREL_RATIO=10
 BERT_MODEL="dmis-lab/biosyn-sapbert-bc2gn"
-EPOCHS_NER=12
-EPOCHS_RE=1
+EPOCHS_NER=20
+EPOCHS_RE=5
 BUILD_SIF=0
 
 usage() {
@@ -55,7 +61,7 @@ mkdir -p "$SCRIPT_DIR/output" "$SCRIPT_DIR/models"
 # Step 1: CRF NER
 if [[ $SKIP_CRF -eq 0 ]]; then
   echo ""
-  for PAIR in "1e-6 1e-6" "0.1 0.1"; do
+  for PAIR in "1e-06 1e-06" "0.1 0.1"; do
     C1="${PAIR%% *}"; C2="${PAIR##* }"
     MODEL_FILE="$SCRIPT_DIR/output/crf_c1${C1}_c2${C2}.pkl"
     PRED_FILE="$SCRIPT_DIR/output/crf_ner_dev_c1${C1}_c2${C2}.json"
@@ -90,7 +96,7 @@ fi
 if [[ $SKIP_RE -eq 0 ]]; then
   echo ""
   PRED_FILE="$SCRIPT_DIR/output/biomedbert_re_nr${NOREL_RATIO}_dev.json"
-  MODEL_DIR="$SCRIPT_DIR/models/re_biomedbert"
+  MODEL_DIR="$SCRIPT_DIR/models/re_biomedbert_nr${NOREL_RATIO}"
   if [[ -d "$MODEL_DIR" && -f "$PRED_FILE" ]]; then
     echo "=== [3/3] BiomedBERT RE (norel_ratio=$NOREL_RATIO) — already trained, skipping ==="
   else

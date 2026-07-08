@@ -1,219 +1,191 @@
-"""BiomedBERT RE fine-tuning replicating paper_33 Section 3.4 / 4.3.
+"""BiomedBERT RE — drives the upstream ataupd2425-pam relation extraction.
 
-Model: BiomedNLP-BiomedBERT-base-uncased-abstract
-Input: entity-pair context sentence with [E1] ... [/E1] and [E2] ... [/E2] markers.
-Trains for binary (relation/no-relation) + multiclass (predicate) classification.
+Faithful to upstream ``relation_extraction_train.py`` + ``use_relation_extraction.py``:
+  * model        = microsoft/BiomedNLP-PubMedBERT-base-uncased-abstract
+  * input        = real text with [E1]..[/E1] / [E2]..[/E2] markers at the entity
+                   char offsets (subject=E1, object=E2, ordered by position)
+  * classes      = 18 (index 0 = "no relation", + the 17 predicates)
+  * negatives    = all same-location entity pairs w/o a gold relation, sampled at
+                   norel_ratio * #positives (upstream propNumber)
+  * inference    = use_relation_extraction.predict_relations (imported verbatim),
+                   over the dev gold entities, title+abstract merged per doc
+
+Training uses gold + platinum + silver (dev held out).  Upstream additionally
+folded dev+bronze into training; we drop dev (it is the eval split) and bronze
+(kept consistent with the CRF/BERT training set).
+
+Output: output/biomedbert_re_nr<N>_dev.json (ternary_tag_based_relations).
 """
 import argparse
+import copy
 import json
-from pathlib import Path
+import random
 
-import numpy as np
 import torch
 from datasets import Dataset
-from torch import nn
+from sklearn.model_selection import train_test_split
 from transformers import (
-    AutoModel,
-    AutoTokenizer,
-    Trainer,
-    TrainingArguments,
+    AutoTokenizer, AutoModelForSequenceClassification, Trainer, TrainingArguments,
 )
 
-from data_utils import (
-    RELATION_LABELS,
-    REL2ID,
-    build_re_dataset,
-    load_split,
-    load_train,
-    predictions_to_output_json,
-    save_predictions,
-)
+from _repo import OUTPUT_DIR, MODELS_DIR, DEV_PATH, TRAIN_DOCS, SUBMODULE_DIR, load_logic
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = REPO_ROOT / "paper_33" / "output"
-MODEL_DIR = REPO_ROOT / "paper_33" / "models"
+load_logic()  # puts submodule on sys.path + repoints Logic
 
-RE_MODEL = "microsoft/BiomedNLP-BiomedBERT-base-uncased-abstract"
-NUM_CLASSES = len(RELATION_LABELS) + 1  # +1 for no_relation
+MODEL_NAME = "microsoft/BiomedNLP-PubMedBERT-base-uncased-abstract"
+LABELS = ["no relation", "influence", "is linked to", "target", "located in",
+          "impact", "change abundance", "change effect", "used by", "affect",
+          "part of", "interact", "produced by", "strike", "change expression",
+          "administered", "is a", "compared to"]
+label2id = {l: i for i, l in enumerate(LABELS)}
+id2label = {i: l for l, i in label2id.items()}
 
 
-class BiomedBERTForRE(nn.Module):
-    def __init__(self, model_name: str, num_classes: int):
-        super().__init__()
-        self.encoder = AutoModel.from_pretrained(model_name)
-        hidden = self.encoder.config.hidden_size
-        self.classifier = nn.Linear(hidden, num_classes)
-
-    def forward(self, input_ids, attention_mask, token_type_ids=None, labels=None):
-        out = self.encoder(input_ids=input_ids, attention_mask=attention_mask,
-                           token_type_ids=token_type_ids)
-        pooled = out.last_hidden_state[:, 0]
-        logits = self.classifier(pooled)
-        loss = None
-        if labels is not None:
-            loss = nn.CrossEntropyLoss()(logits, labels)
-        return {"loss": loss, "logits": logits}
-
-
-def entity_pair_to_text(head: str, tail: str, doc_text: str = "") -> str:
-    """Format entity pair as a simple text prompt."""
-    if doc_text:
-        return f"[E1] {head} [/E1] and [E2] {tail} [/E2] in context: {doc_text[:200]}"
-    return f"[E1] {head} [/E1] [E2] {tail} [/E2]"
-
-
-def build_hf_re_dataset(
-    samples: list[dict],
-    docs: dict,
-    tokenizer,
-    max_length: int = 256,
-) -> Dataset:
-    texts, labels = [], []
-    for s in samples:
-        doc = docs.get(s["doc_id"], {})
-        abstract = doc.get("metadata", {}).get("abstract", "")
-        text = entity_pair_to_text(s["head"], s["tail"], abstract)
-        texts.append(text)
-        if s["label"] == 0:
-            labels.append(NUM_CLASSES - 1)  # no_relation class = last index
-        else:
-            labels.append(REL2ID.get(s["predicate"], NUM_CLASSES - 1))
-
-    enc = tokenizer(texts, truncation=True, max_length=max_length, padding="max_length")
-    enc["labels"] = labels
-    return Dataset.from_dict(enc)
-
-
-def compute_metrics_re(eval_pred):
-    logits, labels = eval_pred
-    preds = np.argmax(logits, axis=-1)
-    tp = np.sum((preds == labels) & (labels < NUM_CLASSES - 1))
-    fp = np.sum((preds != labels) & (preds < NUM_CLASSES - 1))
-    fn = np.sum((preds != labels) & (labels < NUM_CLASSES - 1))
-    p = tp / (tp + fp + 1e-9)
-    r = tp / (tp + fn + 1e-9)
-    f1 = 2 * p * r / (p + r + 1e-9)
-    return {"precision": p, "recall": r, "f1": f1}
-
-
-def train_re_model(
-    train_samples: list[dict],
-    train_docs: dict,
-    dev_samples: list[dict],
-    dev_docs: dict,
-    epochs: int = 1,
-    batch_size: int = 16,
-    lr: float = 1e-5,
-):
-    tokenizer = AutoTokenizer.from_pretrained(RE_MODEL)
-    tokenizer.add_special_tokens({"additional_special_tokens": ["[E1]", "[/E1]", "[E2]", "[/E2]"]})
-    model = BiomedBERTForRE(RE_MODEL, NUM_CLASSES)
-    model.encoder.resize_token_embeddings(len(tokenizer))
-    for param in model.parameters():
-        param.data = param.data.contiguous()
-
-    train_ds = build_hf_re_dataset(train_samples, train_docs, tokenizer)
-    dev_ds = build_hf_re_dataset(dev_samples, dev_docs, tokenizer)
-
-    out_dir = MODEL_DIR / "re_biomedbert"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    training_args = TrainingArguments(
-        output_dir=str(out_dir),
-        num_train_epochs=epochs,
-        per_device_train_batch_size=batch_size,
-        per_device_eval_batch_size=batch_size,
-        learning_rate=lr,
-        weight_decay=0.05,
-        warmup_ratio=0.1,
-        eval_strategy="epoch",
-        save_strategy="epoch",
-        load_best_model_at_end=True,
-        metric_for_best_model="f1",
-        fp16=torch.cuda.is_available(),
-        report_to="none",
-    )
-
-    trainer = Trainer(
-        model=model,
-        args=training_args,
-        train_dataset=train_ds,
-        eval_dataset=dev_ds,
-        processing_class=tokenizer,
-        compute_metrics=compute_metrics_re,
-    )
-    trainer.train()
-    return model, tokenizer
-
-
-def predict_relations(model, tokenizer, dev_docs: dict, ner_preds: dict) -> dict[str, list[tuple]]:
-    """For each document, generate predicted ternary tag-based relations."""
-    model.eval()
-    device = next(model.parameters()).device
-    re_preds: dict[str, list[tuple]] = {}
-
-    for doc_id, doc in dev_docs.items():
-        entities = ner_preds.get(doc_id, doc.get("entities", []))
-        labels_in_doc = list({e["label"] for e in entities})
-        if len(labels_in_doc) < 2:
-            re_preds[doc_id] = []
-            continue
-
-        triples = []
-        abstract = doc.get("metadata", {}).get("abstract", "")
-        for i, h in enumerate(labels_in_doc):
-            for t in labels_in_doc:
-                if h == t:
+def build_marked_examples():
+    """relation_extraction_train.py logic: positive + candidate-negative examples."""
+    dataset, norel = [], []
+    for path in TRAIN_DOCS:
+        with open(path) as f:
+            raw = json.load(f)
+        for key in raw:
+            item = raw[key]
+            metadata = item["metadata"]
+            relations = []
+            for rel in item["relations"]:
+                loc = rel["subject_location"]
+                text = metadata[loc]
+                s_start, s_end = rel["subject_start_idx"], rel["subject_end_idx"] + 1
+                o_start, o_end = rel["object_start_idx"], rel["object_end_idx"] + 1
+                label = rel["predicate"] if rel["predicate"] in LABELS else "ERROR"
+                if label == "ERROR":
                     continue
-                text = entity_pair_to_text(h, t, abstract)
-                enc = tokenizer(text, return_tensors="pt", truncation=True,
-                                max_length=256, padding="max_length").to(device)
-                with torch.no_grad():
-                    logits = model(**enc)["logits"]
-                pred = logits.argmax(-1).item()
-                if pred < NUM_CLASSES - 1:
-                    rel = RELATION_LABELS[pred]
-                    triples.append((h, rel, t))
-        re_preds[doc_id] = triples
+                relations.append({"loc": loc, "s_start": s_start, "s_end": s_end,
+                                  "o_start": o_start, "o_end": o_end})
+                if s_start < o_start:
+                    mt = (text[:s_start] + "[E1]" + text[s_start:s_end] + "[/E1]" +
+                          text[s_end:o_start] + "[E2]" + text[o_start:o_end] + "[/E2]" +
+                          text[o_end:])
+                else:
+                    mt = (text[:o_start] + "[E2]" + text[o_start:o_end] + "[/E2]" +
+                          text[o_end:s_start] + "[E1]" + text[s_start:s_end] + "[/E1]" +
+                          text[s_end:])
+                dataset.append({"text": mt, "label": label2id[label]})
 
-    return re_preds
+            entities = item["entities"]
+            for i, subj in enumerate(entities):
+                for j, obj in enumerate(entities):
+                    if i == j:
+                        continue
+                    if subj["location"] != obj["location"]:
+                        continue
+                    loc = subj["location"]
+                    text = metadata[loc]
+                    s_start, s_end = subj["start_idx"], subj["end_idx"] + 1
+                    o_start, o_end = obj["start_idx"], obj["end_idx"] + 1
+                    check = {"loc": loc, "s_start": s_start, "s_end": s_end,
+                             "o_start": o_start, "o_end": o_end}
+                    if check in relations:
+                        continue
+                    if s_start < o_start:
+                        mt = f"{text[:s_start]}[E1]{text[s_start:s_end]}[/E1]{text[s_end:o_start]}[E2]{text[o_start:o_end]}[/E2]{text[o_end:]}"
+                    else:
+                        mt = f"{text[:o_start]}[E2]{text[o_start:o_end]}[/E2]{text[o_end:s_start]}[E1]{text[s_start:s_end]}[/E1]{text[s_end:]}"
+                    norel.append({"text": mt, "label": label2id["no relation"]})
+    return dataset, norel
 
 
-def run_pipeline(args) -> None:
-    print(f"[BiomedBERT RE] norel_ratio={args.norel_ratio}")
-    train_docs = load_train()
-    dev_docs = load_split("dev")
+def train(norel_ratio: int, epochs: int, out_dir):
+    positives, norel = build_marked_examples()
+    dataset = copy.deepcopy(positives)
+    dataset.extend(random.sample(norel, min(norel_ratio * len(positives), len(norel))))
+    print(f"[re] {len(positives)} positives + {len(dataset) - len(positives)} negatives "
+          f"(ratio {norel_ratio}); norel pool={len(norel)}")
 
-    train_samples = build_re_dataset(train_docs, norel_ratio=args.norel_ratio)
-    dev_samples = build_re_dataset(dev_docs, norel_ratio=1.0)
-    print(f"  train={len(train_samples)} pairs, dev={len(dev_samples)} pairs")
+    train_data, val_data = train_test_split(dataset, test_size=0.1, random_state=42)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    tokenizer.add_special_tokens({"additional_special_tokens": ["[E1]", "[/E1]", "[E2]", "[/E2]"]})
 
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    def tok(e):
+        return tokenizer(e["text"], truncation=True, padding="max_length", max_length=256)
 
-    model, tokenizer = train_re_model(
-        train_samples, train_docs,
-        dev_samples, dev_docs,
-        epochs=args.epochs,
-        batch_size=args.batch_size,
-        lr=args.lr,
+    train_ds = Dataset.from_list(train_data).map(tok)
+    val_ds = Dataset.from_list(val_data).map(tok)
+
+    model = AutoModelForSequenceClassification.from_pretrained(
+        MODEL_NAME, num_labels=len(LABELS), id2label=id2label, label2id=label2id)
+    model.resize_token_embeddings(len(tokenizer))
+
+    args = TrainingArguments(
+        output_dir="/tmp/re_output",
+        eval_strategy="epoch",
+        save_strategy="no",
+        logging_steps=25,
+        num_train_epochs=epochs,
+        per_device_train_batch_size=16,
+        per_device_eval_batch_size=8,
+        learning_rate=5e-5,
+        weight_decay=0.01,
+        report_to="none",
+        fp16=torch.cuda.is_available(),
     )
 
-    # Load gold NER for RE input (oracle NER)
-    ner_preds = {doc_id: doc.get("entities", []) for doc_id, doc in dev_docs.items()}
-    re_preds = predict_relations(model, tokenizer, dev_docs, ner_preds)
+    def compute_metrics(p):
+        preds = p.predictions.argmax(-1)
+        return {"accuracy": (preds == p.label_ids).mean()}
 
-    out = predictions_to_output_json(ner_preds, re_preds)
-    out_path = OUTPUT_DIR / f"biomedbert_re_nr{args.norel_ratio:g}_dev.json"
-    save_predictions(out, out_path)
-    print(f"  Predictions → {out_path}")
+    trainer = Trainer(model=model, args=args, train_dataset=train_ds,
+                      eval_dataset=val_ds, processing_class=tokenizer,
+                      compute_metrics=compute_metrics)
+    trainer.train()
+    model.save_pretrained(out_dir)
+    tokenizer.save_pretrained(out_dir)
+    return out_dir
+
+
+def predict_dev(model_dir) -> dict:
+    """Reuse upstream use_relation_extraction.predict_relations verbatim."""
+    import use_relation_extraction as ure
+    ure.loadModel(str(model_dir))
+
+    with open(DEV_PATH) as f:
+        data = json.load(f)
+
+    out = {}
+    for pmid, doc in data.items():
+        metadata = doc["metadata"]
+        triples = []
+        for loc in ("title", "abstract"):
+            text = metadata[loc]
+            entities = [e for e in doc["entities"] if e["location"] == loc]
+            preds = ure.predict_relations(text, entities)
+            triples.extend(preds["ternary_tag_based_relations"])
+        out[str(pmid)] = {"ternary_tag_based_relations": triples}
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Upstream ataupd2425-pam BiomedBERT RE")
+    ap.add_argument("--norel-ratio", type=int, default=2, dest="norel_ratio")
+    ap.add_argument("--epochs", type=int, default=1)
+    ap.add_argument("--load", default=None, help="Skip training, use this model dir")
+    args = ap.parse_args()
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = MODELS_DIR / f"re_biomedbert_nr{args.norel_ratio}"
+
+    if args.load:
+        out_dir = args.load
+    else:
+        print(f"[re] training (norel_ratio={args.norel_ratio}, epochs={args.epochs})")
+        train(args.norel_ratio, args.epochs, out_dir)
+
+    preds = predict_dev(out_dir)
+    pred_path = OUTPUT_DIR / f"biomedbert_re_nr{args.norel_ratio}_dev.json"
+    with open(pred_path, "w") as f:
+        json.dump(preds, f)
+    n_tri = sum(len(v["ternary_tag_based_relations"]) for v in preds.values())
+    print(f"[re] wrote {pred_path}  ({len(preds)} docs, {n_tri} triples)")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Fine-tune BiomedBERT for RE")
-    parser.add_argument("--norel-ratio", type=float, default=2.0, dest="norel_ratio")
-    parser.add_argument("--epochs", type=int, default=1)
-    parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("--lr", type=float, default=1e-5)
-    args = parser.parse_args()
-    run_pipeline(args)
+    main()
