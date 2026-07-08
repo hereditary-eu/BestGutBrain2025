@@ -95,11 +95,6 @@ The three were chosen for leaderboard standing and architectural diversity:
 Beyond the official leaderboard results, we provide \textbf{independent replication} on the
 development set using each system's public code, open-source models, and the shared GutBrainIE
 data. All scores are micro-averaged precision, recall, and F$_1$, the official metric.
-
-%--------------------------------------------------------------------------
-\section{Systems Overview}
-%--------------------------------------------------------------------------
-
 Table~\ref{tab:systems} summarises each system's architecture along the design dimensions
 relevant to NER and TT-RE.
 
@@ -213,11 +208,12 @@ The systems differ in how much original code was available:
     \texttt{paper\_27/}\allowbreak\texttt{bioasq2025}: \texttt{src/ner/}\allowbreak\texttt{train/main.py},
     \texttt{src/re/}\allowbreak\texttt{train/main.py}) run directly, with
     \texttt{paper\_27/}\allowbreak\texttt{src/} reduced to thin data-prep and
-    prediction-collection wrappers. (An earlier version wrongly treated the submodule as
-    predictions-only and reimplemented the modelling from scratch.)
-  \item \textbf{CRF+BERT}, the team's own code, subsequently released at
+    prediction-collection wrappers. 
+  \item \textbf{CRF+BERT}, the team's own code, released at
     \url{https://github.com/Pami01/ataupd2425-pam} and added as submodule
-    \texttt{paper\_33/}\allowbreak\texttt{ataupd2425-pam}. The wrappers in
+    \texttt{paper\_33/}\allowbreak\texttt{ataupd2425-pam}. Notice that the repository
+    is not available on the method paper~\cite{crfbert}, but linked on the BioASQ overview
+    paper~\cite{BioASQ2025overview}. The wrappers in
     \texttt{paper\_33/src/} drive the original code directly: the CRF path calls the
     upstream \texttt{Logic.py} (feature engineering, POS tagging, span decoding) verbatim,
     and RE inference calls the upstream \texttt{use\_relation\_extraction.py} verbatim; the
@@ -300,9 +296,7 @@ Each system was replicated with the following setup:
 \addlinespace
 \multirow{2}{*}{CRF+BERT} & BERT NER (biosyn-sapbert-bc2gn, 20 ep) & 0.6548 & 0.6065 \\
                             & CRF NER (customCRF-OVER, $c_1{=}c_2{=}10^{-6}$)$^*$ & 0.478 & 0.4799 \\
-\addlinespace
-\multirow{2}{*}{CLEANR} & Hermes3 (3B vs 8B)  & 0.03 & 0.06 \\
-                            & Gemma4 (31B) & --- & 0.10 \\
+
 \bottomrule
 \multicolumn{4}{l}{\small $*$\,Table~3 of~\cite{crfbert} reports separate dev scores per model: 6 BERT-family variants} \\
 \multicolumn{4}{l}{\small (0.605--0.707) and 2 CRF variants, customCRF-OVER (0.478, shown) and customCRF-default} \\
@@ -330,9 +324,11 @@ replication and correct an earlier from-scratch attempt whose inflated NER score
 BERT 0.818) came from an evaluation shortcut, not from the true system; the authors' own
 BERT-over-CRF ordering (0.61 vs.\ 0.48) is preserved.
 
-Finally, CLEANR performance is in line with the paper's own dev scores (0.03--0.10), which are far below the other systems. 
-The main difference is the used model in our replication (Hermes3 8B vs. Gemma4 31B), which is reflected in the dev 
-scores (0.06 vs. 0.10).
+Finally, CLEANR performance is in line with the paper's own dev scores (0.03--0.10), 
+which are far below the other systems. The main difference is the used model in our replication 
+(Original: Hermes3 3B vs. Replicated: Gemma4 31B), which is reflected in the dev scores (0.06 vs. 0.10). 
+However CLEANR does not address NER directly (only in a limited setting see Table~17 in~\cite{cleanr}), 
+so we do not discuss it further.
 
 \subsection{TT-RE Replication}
 
@@ -537,7 +533,7 @@ different: the BERT systems' over-generation could be suppressed by a rejection 
 trained on their own output (the JSD evidence and the shared entity-type-plausibility signal
 support this), whereas omission needs a different recall strategy (more passes, higher
 temperature, a complementary high-recall classifier), since the grammar blocks speculation.
-As suggestive cross-task evidence, the CLEANR$\cup$Graphwise union on 6.2.1 reaches only 0.66
+As suggestive cross-task evidence, the CLEANR$\cup$Graphwise on 6.2.1 reaches only 0.66
 dev F$_1$.
 
 \paragraph{Do the same predicates fail across systems? Much less cleanly than in NER.}
