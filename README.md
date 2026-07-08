@@ -102,10 +102,9 @@ GutBrainIE systems. Each directory is self-contained: an Apptainer/Singularity d
 | `paper_27/` | **ICUE** | Edinburgh / Zurich / Imperial | BERT NER ensemble + binary RE classifier + generative LLM reasoning | [Lee et al., 2025](#references) |
 | `paper_33/` | **CRF+BERT** | ataupd2425-pam, Padova | CRF with hand-engineered features + fine-tuned BiomedBERT for NER and RE | [Pamio & Di Nunzio, 2025](#references) |
 
-For CLEANR and ICUE the authors' original code is included as a git submodule
-(`paper_23/CLEANR`, `paper_27/bioasq2025`) and driven directly by thin wrapper scripts.
-CRF+BERT has no public repository, so `paper_33/src/` is a full independent
-reimplementation from the paper description. Clone with `--recurse-submodules` to pull the
+For all three systems the authors' original code is included as a git submodule
+(`paper_23/CLEANR`, `paper_27/bioasq2025`, `paper_33/ataupd2425-pam`) and driven directly
+by thin wrapper scripts in each `src/`. Clone with `--recurse-submodules` to pull the
 upstream code.
 
 ---
@@ -146,6 +145,8 @@ replication and the analysis.)
 ---
 
 ## Data
+
+The dataset should be placed in the root folder with the following structure.
 
 ```
 data/
@@ -234,7 +235,7 @@ If you use this analysis, please cite the extended paper and the original submis
 - Marco Martinelli, Gianmaria Silvello, Vanessa Bonato, Giorgio Maria Di Nunzio,
   Nicola Ferro, Ornella Irrera, Stefano Marchesin, Laura Menotti, Federica Vezzani.
   *Overview of GutBrainIE@CLEF 2025: Gut-Brain Interplay Information Extraction.*
-  CLEF 2025 Working Notes.
+  CLEF 2025 Working Notes. <https://ceur-ws.org/Vol-4038/paper_5.pdf>
 
 **Original Gut-Instincts submission**
 
